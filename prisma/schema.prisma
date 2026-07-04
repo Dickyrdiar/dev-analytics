@@ -1,0 +1,340 @@
+// ============================================================
+// DevAnalytics — Prisma Schema
+// Next.js + PostgreSQL (bisa ganti provider sesuai kebutuhan)
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  // url      = env("DATABASE_URL")
+}
+
+// ------------------------------------------------------------
+// ENUMS
+// ------------------------------------------------------------
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum PullRequestStatus {
+  OPEN
+  MERGED
+  CLOSED
+}
+
+enum ReviewStatus {
+  APPROVED
+  CHANGES_REQUESTED
+  COMMENTED
+}
+
+enum DeploymentEnvironment {
+  PRODUCTION
+  STAGING
+  DEVELOPMENT
+}
+
+enum DeploymentStatus {
+  PASSED
+  RUNNING
+  FAILED
+  TIMEOUT
+}
+
+enum ActivityType {
+  PR_OPENED
+  PR_MERGED
+  PR_CLOSED
+  COMMIT_PUSHED
+  DEPLOYMENT
+}
+
+// ------------------------------------------------------------
+// ORGANIZATION & AUTH
+// ------------------------------------------------------------
+
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  ssoProvider String? // "okta" | "azure_ad" | "google_workspace"
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users        User[]
+  repositories Repository[]
+  sprints      Sprint[]
+  activities   ActivityEvent[]
+  aiSummaries  AiSummary[]
+}
+
+model User {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  email        String   @unique
+  passwordHash String? // null kalau login via GitHub OAuth
+  githubId     String?  @unique
+  name         String
+  avatarUrl    String?
+  jobTitle     String? // "Senior Backend Engineer", "DevOps Engineer", dst
+  role         OrgRole  @default(MEMBER)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  commits              Commit[]
+  pullRequests         PullRequest[]           @relation("PRAuthor")
+  reviews              PullRequestReview[]
+  deploymentsTriggered Deployment[]
+  activities           ActivityEvent[]
+  sprintMetrics        SprintDeveloperMetric[]
+  notifications        Notification[]
+
+  @@index([organizationId])
+}
+
+// ------------------------------------------------------------
+// REPOSITORY
+// ------------------------------------------------------------
+
+model Repository {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  name          String
+  slug          String   @unique
+  description   String?
+  language      String? // "TypeScript", "Go", "Python", "React"
+  githubUrl     String?
+  stars         Int      @default(0)
+  healthScore   Int      @default(0) // 0-100, dari card "Health Score"
+  defaultBranch String   @default("main")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  commits          Commit[]
+  pullRequests     PullRequest[]
+  deployments      Deployment[]
+  contributionDays ContributionDay[]
+  metricSnapshots  DeploymentMetricSnapshot[]
+  activities       ActivityEvent[]
+
+  @@index([organizationId])
+}
+
+// ------------------------------------------------------------
+// COMMITS
+// ------------------------------------------------------------
+
+model Commit {
+  id           String     @id @default(cuid())
+  repositoryId String
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  authorId     String
+  author       User       @relation(fields: [authorId], references: [id])
+
+  sha         String   @unique
+  message     String
+  branch      String
+  additions   Int      @default(0)
+  deletions   Int      @default(0)
+  committedAt DateTime @default(now())
+
+  @@index([repositoryId, committedAt])
+  @@index([authorId])
+}
+
+// ------------------------------------------------------------
+// PULL REQUESTS
+// ------------------------------------------------------------
+
+model PullRequest {
+  id           String     @id @default(cuid())
+  repositoryId String
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  authorId     String
+  author       User       @relation("PRAuthor", fields: [authorId], references: [id])
+
+  number              Int
+  title               String
+  status              PullRequestStatus @default(OPEN)
+  additions           Int               @default(0)
+  deletions           Int               @default(0)
+  reviewCommentsCount Int               @default(0)
+  timeToMergeMinutes  Int? // dipakai untuk "Avg Time to Merge"
+  createdAt           DateTime          @default(now())
+  mergedAt            DateTime?
+  closedAt            DateTime?
+
+  reviews PullRequestReview[]
+
+  @@unique([repositoryId, number])
+  @@index([repositoryId, status])
+}
+
+model PullRequestReview {
+  id            String      @id @default(cuid())
+  pullRequestId String
+  pullRequest   PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  reviewerId    String
+  reviewer      User        @relation(fields: [reviewerId], references: [id])
+
+  status    ReviewStatus
+  createdAt DateTime     @default(now())
+
+  @@index([pullRequestId])
+}
+
+// ------------------------------------------------------------
+// DEPLOYMENTS / PIPELINES
+// ------------------------------------------------------------
+
+model Deployment {
+  id            String     @id @default(cuid())
+  repositoryId  String
+  repository    Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  triggeredById String?
+  triggeredBy   User?      @relation(fields: [triggeredById], references: [id])
+
+  version         String // "v2.14.0-rc.3"
+  environment     DeploymentEnvironment
+  status          DeploymentStatus
+  commitSha       String
+  commitMessage   String
+  startedAt       DateTime              @default(now())
+  finishedAt      DateTime?
+  durationSeconds Int?
+  failureReason   String? // "Timeout", dll
+
+  @@index([repositoryId, startedAt])
+  @@index([status])
+}
+
+// Agregat harian untuk MTTR & Change Failure Rate (DORA metrics)
+model DeploymentMetricSnapshot {
+  id           String     @id @default(cuid())
+  repositoryId String
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  date                   DateTime
+  meanTimeToRecoveryMins Int
+  changeFailureRatePct   Float
+  deployVolume           Int // jumlah deploy dalam periode itu
+
+  @@unique([repositoryId, date])
+}
+
+// ------------------------------------------------------------
+// CONTRIBUTION HEATMAP
+// ------------------------------------------------------------
+
+model ContributionDay {
+  id           String     @id @default(cuid())
+  repositoryId String
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  userId       String?
+
+  date  DateTime
+  count Int      @default(0) // intensitas warna heatmap
+
+  @@unique([repositoryId, userId, date])
+}
+
+// ------------------------------------------------------------
+// SPRINT & TEAM PERFORMANCE
+// ------------------------------------------------------------
+
+model Sprint {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  number          Int
+  name            String?
+  startDate       DateTime
+  endDate         DateTime
+  plannedPoints   Int
+  completedPoints Int
+
+  developerMetrics SprintDeveloperMetric[]
+
+  @@unique([organizationId, number])
+}
+
+model SprintDeveloperMetric {
+  id       String @id @default(cuid())
+  sprintId String
+  sprint   Sprint @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User   @relation(fields: [userId], references: [id])
+
+  prsMerged  Int     @default(0)
+  commits    Int     @default(0)
+  linesAdded Int     @default(0) // bisa negatif kalau net deletion (mis. -840)
+  tag        String? // "High Velocity", "Refactoring Phase"
+
+  @@unique([sprintId, userId])
+}
+
+// ------------------------------------------------------------
+// ACTIVITY FEED
+// ------------------------------------------------------------
+
+model ActivityEvent {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id])
+  repositoryId   String?
+  repository     Repository?  @relation(fields: [repositoryId], references: [id])
+
+  type        ActivityType
+  referenceId String? // PR number, commit sha, deployment id, dll
+  description String
+  createdAt   DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+}
+
+// ------------------------------------------------------------
+// AI SUMMARY (cache hasil generate AI)
+// ------------------------------------------------------------
+
+model AiSummary {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  periodStart DateTime
+  periodEnd   DateTime
+  content     String   @db.Text
+  generatedAt DateTime @default(now())
+
+  @@index([organizationId, periodEnd])
+}
+
+// ------------------------------------------------------------
+// NOTIFICATIONS
+// ------------------------------------------------------------
+
+model Notification {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+}

@@ -30,7 +30,7 @@ export const overviewByDayRange: Record<DayRange, OverviewPeriodData> = {
   "30d": {
     description: "System-wide engineering analytics for the past 30 days",
     aiSummary:
-      "Your team has shipped 12% more features this sprint compared to last. Code review turnaround time has decreased by 3.2 hours</strong>. Focus on reducing the build failure rate</strong> which increased to 8.3%.",
+      "Your team has shipped 12% more features this sprint compared to last. Code review turnaround time has decreased by 3.2 hours. Focus on reducing the build failure rate which increased to 8.3%.",
     stats: [
       { label: "Total Commits", value: "12,493", trend: { direction: "up", value: "14.2%" } },
       { label: "Open PRs", value: "48", trend: { direction: "up", value: "3.1%" } },
@@ -50,7 +50,7 @@ export const overviewByDayRange: Record<DayRange, OverviewPeriodData> = {
   "90d": {
     description: "System-wide engineering analytics for the past 90 days",
     aiSummary:
-      "Over the last quarter, deployment frequency increased 22%</strong> and mean time to recovery dropped to 12 minutes</strong>. Consider addressing recurring failures in the frontend-build</strong> pipeline.",
+      "Over the last quarter, deployment frequency increased 22% and mean time to recovery dropped to 12 minutes. Consider addressing recurring failures in the frontend-build pipeline.",
     stats: [
       { label: "Total Commits", value: "38,721", trend: { direction: "up", value: "21.6%" } },
       { label: "Open PRs", value: "48", trend: { direction: "up", value: "5.8%" } },
