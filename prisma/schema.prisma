@@ -1,21 +1,15 @@
-// ============================================================
-// DevAnalytics — Prisma Schema
-// Next.js + PostgreSQL (bisa ganti provider sesuai kebutuhan)
-// ============================================================
-
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
   provider = "postgresql"
-  // url      = env("DATABASE_URL")
+  url      = env("DATABASE_URL")
 }
 
 // ------------------------------------------------------------
 // ENUMS
 // ------------------------------------------------------------
-
 enum OrgRole {
   OWNER
   ADMIN
@@ -80,7 +74,9 @@ model User {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   email        String   @unique
-  passwordHash String? // null kalau login via GitHub OAuth
+  // Jika pengguna mendaftar melalui GitHub OAuth, password tidak diperlukan
+  passwordHash String? // null ketika login via GitHub OAuth
+  // githubId unik mengidentifikasi akun GitHub; null bila menggunakan email/password tradisional
   githubId     String?  @unique
   name         String
   avatarUrl    String?
@@ -97,7 +93,52 @@ model User {
   sprintMetrics        SprintDeveloperMetric[]
   notifications        Notification[]
 
+  accounts Account[]
+  sessions Session[]
+
   @@index([organizationId])
+}
+
+// ------------------------------------------------------------
+// NEXTAUTH MODELS
+// ------------------------------------------------------------
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
 }
 
 // ------------------------------------------------------------

@@ -6,9 +6,8 @@ import AuthCard from "@/components/branding/AuthCard";
 import LegalFooter from "@/components/branding/LegalFooter";
 import Button from "@/components/ui/Button";
 import TrustBadgeItem from "@/components/feedback/TrustBadgeItem";
-import { useRouter } from "next/navigation";
-
-const LOGIN_DELAY_MS = 1500;
+import { useRouter, useSearchParams } from "next/navigation";
+import { signIn } from "next-auth/react";
 
 function LoadingSpinner() {
   return (
@@ -23,17 +22,88 @@ function LoadingSpinner() {
   );
 }
 
+interface ErrorMessage {
+  title: string;
+  description: string;
+}
+
+const errorMessages: Record<string, ErrorMessage> = {
+  Default: {
+    title: "Sign in failed",
+    description: "An error occurred during sign in. Please try again.",
+  },
+  Configuration: {
+    title: "Configuration error",
+    description: "There is a problem with the server configuration. Please contact support.",
+  },
+  AccessDenied: {
+    title: "Access denied",
+    description: "You do not have permission to sign in. Please contact your administrator.",
+  },
+  Verification: {
+    title: "Verification failed",
+    description: "The sign in link has expired or is invalid. Please try again.",
+  },
+  OAuthSignin: {
+    title: "Sign in error",
+    description: "Error starting GitHub sign in. Please try again.",
+  },
+  OAuthCallback: {
+    title: "Callback error",
+    description: "Error during GitHub callback. Please try again.",
+  },
+  OAuthCreateAccount: {
+    title: "Account creation failed",
+    description: "Could not create account with GitHub. Please try again.",
+  },
+  EmailCreateAccount: {
+    title: "Account creation failed",
+    description: "Could not create account. Please try again.",
+  },
+  Callback: {
+    title: "Callback error",
+    description: "Error during authentication callback. Please try again.",
+  },
+  SessionRequired: {
+    title: "Session required",
+    description: "Please sign in to access this page.",
+  },
+};
+
+function getErrorMessage(error: string | null): ErrorMessage {
+  if (!error) return errorMessages.Default;
+  return errorMessages[error] || errorMessages.Default;
+}
+
 export default function LoginPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleGitHubLogin = () => {
+  // Get error from URL params on initial load
+  const initialError = searchParams.get("error");
+  const errorInfo = getErrorMessage(error || initialError);
+
+  const handleGitHubLogin = async () => {
     if (isLoading) return;
 
+    setError(null);
     setIsLoading(true);
-    setTimeout(() => {
-      router.push("/overview");
-    }, LOGIN_DELAY_MS);
+
+    try {
+      // signIn redirects to GitHub OAuth, then back to callbackUrl
+      await signIn("github", { callbackUrl: "/overview" });
+      // No need to manually redirect - NextAuth handles the callback
+    } catch (err) {
+      setError("Default");
+      setIsLoading(false);
+    }
+  };
+
+  const handleRetry = () => {
+    setError(null);
+    router.push("/login");
   };
 
   return (
@@ -48,6 +118,27 @@ export default function LoginPage() {
             <h2 className="font-headline text-xl font-bold text-text-heading">Welcome back</h2>
             <p className="mt-1 text-sm text-text-body">Sign in to access your engineering insights</p>
           </div>
+
+          {/* Error Alert */}
+          {(error || initialError) && (
+            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4">
+              <div className="flex items-start gap-3">
+                <svg className="h-5 w-5 text-red-500 mt-0.5 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
+                </svg>
+                <div className="flex-1">
+                  <h3 className="text-sm font-medium text-red-800">{errorInfo.title}</h3>
+                  <p className="mt-1 text-sm text-red-700">{errorInfo.description}</p>
+                  <button
+                    onClick={handleRetry}
+                    className="mt-3 text-sm font-medium text-red-600 hover:text-red-800"
+                  >
+                    Try again →
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           <Button
             variant="oauth"
@@ -67,34 +158,6 @@ export default function LoginPage() {
             {isLoading ? "Connecting to GitHub..." : "Continue with GitHub"}
           </Button>
 
-          {/* <div className="my-6">
-            <Divider text="OR WITH EMAIL" />
-          </div> */}
-
-          {/* <div className="space-y-4">
-            <TextInput label="Work Email" placeholder="name@company.com" type="email" name="email" />
-            <TextInput label="Password" placeholder="Enter your password" type="password" name="password" />
-          </div> */}
-
-          {/* <div className="mt-4 flex items-center justify-between">
-            <Checkbox label="Keep me signed in" />
-            <a href="#" className="text-xs font-medium text-secondary-500 hover:text-secondary-700">
-              Forgot password?
-            </a>
-          </div>
-
-          <div className="mt-6">
-            <Button variant="primary" fullWidth>
-              Sign In
-            </Button>
-          </div> */}
-
-          {/* <p className="mt-4 text-center text-sm text-text-body">
-            New to DevAnalytics?{" "}
-            <a href="#" className="font-medium text-secondary-500 hover:text-secondary-700">
-              Create an organization
-            </a>
-          </p> */}
         </AuthCard>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
