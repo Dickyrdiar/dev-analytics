@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import PageHeader from "@/components/layout/PageHeader";
 import SectionHeader from "@/components/layout/SectionHeader";
 import Card from "@/components/ui/Card";
@@ -35,6 +35,26 @@ export default function OverviewPage() {
   const [chartTab, setChartTab] = useState("commits");
   const [activityTab, setActivityTab] = useState("all");
   const [dayRange, setDayRange] = useState<DayRange>("30d");
+  const [dbStatus, setDbStatus] = useState<string>("checking");
+
+  // Test koneksi database melalui API
+  useEffect(() => {
+    fetch("/api/db-test")
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          setDbStatus("connected");
+          console.log("Database terkoneksi:", data.data);
+        } else {
+          setDbStatus("error");
+          console.error("Error koneksi:", data.error);
+        }
+      })
+      .catch(err => {
+        setDbStatus("error");
+        console.error("Error koneksi ke database:", err);
+      });
+  }, []);
 
   const periodData = overviewByDayRange[dayRange];
 
